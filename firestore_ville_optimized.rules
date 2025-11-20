@@ -1,0 +1,251 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // =================== RÈGLES UTILISATEURS ===================
+    match /users/{userId} {
+      // Lecture : utilisateur connecté peut lire son profil + profils publics des autres
+      allow read: if request.auth != null && 
+        (request.auth.uid == userId || 
+         resource.data.isPublic == true ||
+         isPublicProfileRequest());
+      
+      // Écriture : seulement son propre profil
+      allow create: if request.auth != null && request.auth.uid == userId &&
+        isValidUserData(request.resource.data);
+      
+      allow update: if request.auth != null && request.auth.uid == userId &&
+        isValidUserUpdate(request.resource.data, resource.data);
+      
+      // Suppression : seulement son propre profil
+      allow delete: if request.auth != null && request.auth.uid == userId;
+    }
+    
+    // =================== RÈGLES PUBLICATIONS OPTIMISÉES ===================
+    match /publications/{publicationId} {
+      // Lecture optimisée : tous les utilisateurs connectés
+      allow read: if request.auth != null;
+      
+      // Création avec validation stricte
+      allow create: if request.auth != null && 
+        request.resource.data.userId == request.auth.uid &&
+        isValidPublication(request.resource.data) &&
+        !exceedsPublicationLimit();
+      
+      // Mise à jour : seulement le propriétaire
+      allow update: if request.auth != null && 
+        resource.data.userId == request.auth.uid &&
+        isValidPublication(request.resource.data);
+      
+      // Suppression : seulement le propriétaire
+      allow delete: if request.auth != null && 
+        resource.data.userId == request.auth.uid;
+    }
+    
+    // =================== RÈGLES CONVERSATIONS ===================
+    match /conversations/{conversationId} {
+      // Lecture/écriture : seulement les participants
+      allow read, write: if request.auth != null &&
+        request.auth.uid in resource.data.participants;
+      
+      allow create: if request.auth != null &&
+        request.auth.uid in request.resource.data.participants &&
+        isValidConversation(request.resource.data);
+    }
+    
+    // =================== RÈGLES MESSAGES ===================
+    match /messages/{messageId} {
+      // Lecture : si participant à la conversation
+      allow read: if request.auth != null && 
+        isParticipantInConversation(request.auth.uid, resource.data.conversationId);
+      
+      // Création : si participant et message valide
+      allow create: if request.auth != null && 
+        request.resource.data.senderId == request.auth.uid &&
+        isParticipantInConversation(request.auth.uid, request.resource.data.conversationId) &&
+        isValidMessage(request.resource.data);
+      
+      // Pas de modification ou suppression des messages
+      allow update, delete: if false;
+    }
+    
+    // =================== RÈGLES AVIS ===================
+    match /reviews/{reviewId} {
+      // Lecture : tous les utilisateurs connectés
+      allow read: if request.auth != null;
+      
+      // Création : utilisateur connecté, pas d'auto-notation
+      allow create: if request.auth != null &&
+        request.resource.data.fromUserId == request.auth.uid &&
+        request.resource.data.fromUserId != request.resource.data.userId &&
+        isValidReview(request.resource.data);
+      
+      // Pas de modification ou suppression des avis
+      allow update, delete: if false;
+    }
+    
+    // =================== RÈGLES SERVICES (si utilisés) ===================
+    match /services/{serviceId} {
+      allow read: if request.auth != null;
+      allow create, update: if request.auth != null && 
+        request.resource.data.providerId == request.auth.uid;
+      allow delete: if request.auth != null && 
+        resource.data.providerId == request.auth.uid;
+    }
+    
+    // =================== RÈGLES PROPOSITIONS ===================
+    match /propositions/{propositionId} {
+      allow read: if request.auth != null;
+      allow create, update: if request.auth != null && 
+        request.resource.data.clientId == request.auth.uid;
+      allow delete: if request.auth != null && 
+        resource.data.clientId == request.auth.uid;
+    }
+    
+    // =================== FONCTIONS DE VALIDATION ===================
+    
+    // Validation des données utilisateur
+    function isValidUserData(data) {
+      return data.keys().hasAll(['id', 'email', 'createdAt']) &&
+        data.id is string &&
+        data.email is string &&
+        data.email.matches('.*@.*') &&
+        (!data.keys().hasAny(['isPremium']) || data.isPremium is bool) &&
+        (!data.keys().hasAny(['totalPublications']) || data.totalPublications is number) &&
+        (!data.keys().hasAny(['averageRating']) || (data.averageRating is number && data.averageRating >= 0 && data.averageRating <= 5));
+    }
+    
+    // Validation mise à jour utilisateur
+    function isValidUserUpdate(newData, oldData) {
+      return newData.id == oldData.id &&
+        newData.email == oldData.email &&
+        newData.createdAt == oldData.createdAt &&
+        isValidUserData(newData);
+    }
+    
+    // Validation publication
+    function isValidPublication(data) {
+      return data.keys().hasAll(['userId', 'title', 'category', 'createdAt']) &&
+        data.userId is string &&
+        data.title is string &&
+        data.title.size() >= 3 &&
+        data.title.size() <= 100 &&
+        data.category is string &&
+        data.category.size() >= 2 &&
+        (!data.keys().hasAny(['price']) || data.price is string) &&
+        (!data.keys().hasAny(['description']) || (data.description is string && data.description.size() <= 1000)) &&
+        (!data.keys().hasAny(['location']) || data.location is string);
+    }
+    
+    // Validation conversation
+    function isValidConversation(data) {
+      return data.keys().hasAll(['participants', 'serviceId']) &&
+        data.participants is list &&
+        data.participants.size() == 2 &&
+        data.serviceId is string;
+    }
+    
+    // Validation message
+    function isValidMessage(data) {
+      return data.keys().hasAll(['text', 'senderId', 'conversationId', 'timestamp']) &&
+        data.text is string &&
+        data.text.size() >= 1 &&
+        data.text.size() <= 1000 &&
+        data.senderId is string &&
+        data.conversationId is string;
+    }
+    
+    // Validation avis
+    function isValidReview(data) {
+      return data.keys().hasAll(['userId', 'fromUserId', 'rating']) &&
+        data.userId is string &&
+        data.fromUserId is string &&
+        data.rating is number &&
+        data.rating >= 1 &&
+        data.rating <= 5 &&
+        (!data.keys().hasAny(['text']) || (data.text is string && data.text.size() <= 500));
+    }
+    
+    // Vérifier si c'est une requête de profil public
+    function isPublicProfileRequest() {
+      // On peut accéder aux profils pour les afficher dans les publications/conversations
+      return true; // Simplifié pour l'usage ville - tous les profils sont visibles
+    }
+    
+    // Vérifier si utilisateur est participant d'une conversation
+    function isParticipantInConversation(userId, conversationId) {
+      return exists(/databases/$(database)/documents/conversations/$(conversationId)) &&
+        userId in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participants;
+    }
+    
+    // Vérifier limite de publications (usage ville : limites plus élevées)
+    function exceedsPublicationLimit() {
+      let userDoc = get(/databases/$(database)/documents/users/$(request.auth.uid));
+      let isPremium = userDoc.data.keys().hasAny(['isPremium']) && userDoc.data.isPremium == true;
+      let currentCount = userDoc.data.keys().hasAny(['totalPublications']) ? userDoc.data.totalPublications : 0;
+      
+      // Limites augmentées pour usage ville
+      let maxPublications = isPremium ? 50 : 20;
+      
+      return currentCount >= maxPublications;
+    }
+  }
+}
+
+// =================== INDEX COMPOSITES REQUIS POUR USAGE VILLE ===================
+/*
+Créez ces index dans la console Firebase pour optimiser les performances :
+
+1. Collection: publications
+   - Champs: createdAt (Descendant), category (Ascendant)
+   - Requête: Charger publications par catégorie avec ordre chronologique
+
+2. Collection: publications  
+   - Champs: location (Ascendant), createdAt (Descendant)
+   - Requête: Recherche géographique avec ordre chronologique
+
+3. Collection: publications
+   - Champs: userId (Ascendant), createdAt (Descendant)  
+   - Requête: Publications d'un utilisateur avec ordre chronologique
+
+4. Collection: conversations
+   - Champs: participants (Tableau), updatedAt (Descendant)
+   - Requête: Conversations d'un utilisateur avec ordre d'activité
+
+5. Collection: messages
+   - Champs: conversationId (Ascendant), timestamp (Descendant)
+   - Requête: Messages d'une conversation avec ordre chronologique
+
+6. Collection: users
+   - Champs: email (Ascendant), createdAt (Descendant)
+   - Requête: Recherche utilisateurs par email
+
+7. Collection: reviews
+   - Champs: userId (Ascendant), createdAt (Descendant)
+   - Requête: Avis reçus par un utilisateur
+
+8. Collection: publications
+   - Champs: isPremium (Ascendant), createdAt (Descendant)
+   - Requête: Publications premium en premier
+
+9. Collection: publications
+   - Champs: category (Ascendant), location (Ascendant), createdAt (Descendant)
+   - Requête: Recherche complexe catégorie + lieu
+
+10. Collection: conversations
+    - Champs: serviceId (Ascendant), participants (Tableau)
+    - Requête: Conversations liées à une publication
+
+Pour créer ces index :
+1. Allez dans Firebase Console > Firestore > Index
+2. Cliquez "Créer un index" 
+3. Ajoutez les champs et ordres spécifiés ci-dessus
+4. Les index peuvent prendre quelques minutes à se construire
+
+Performance attendue avec ces index :
+- Requêtes < 100ms pour 1000+ publications
+- Pagination fluide même avec beaucoup de données  
+- Recherche instantanée par catégorie/localisation
+- Support optimal pour usage ville (500-1000 utilisateurs)
+*/

@@ -1,29 +1,69 @@
 {
   "expo": {
-    "name": "SolidariteLocaleClean",
-    "slug": "SolidariteLocaleClean",
-    "version": "1.0.0",
+    "name": "Nopal Ma",
+    "slug": "nopal-ma",
+    "version": "1.0.1",
     "orientation": "portrait",
-    "icon": "./assets/icon.png",
+    "icon": "./assets/app-icon.png",
     "userInterfaceStyle": "light",
-    "newArchEnabled": true,
+    "description": "Application d'entraide locale au Sénégal - Trouvez et proposez des services dans votre quartier",
+    "keywords": [
+      "entraide",
+      "services",
+      "sénégal",
+      "local",
+      "communauté"
+    ],
+    "privacy": "public",
+    "primaryColor": "#8B4513",
     "splash": {
-      "image": "./assets/splash-icon.png",
+      "image": "./assets/app-icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#ffffff"
+      "backgroundColor": "#8B4513"
     },
+    "assetBundlePatterns": [
+      "**/*"
+    ],
     "ios": {
-      "supportsTablet": true
+      "bundleIdentifier": "com.nopalma.app",
+      "buildNumber": "2",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      },
+      "config": {
+        "privacyManifests": {
+          "NSPrivacyAccessedAPITypes": []
+        }
+      }
     },
     "android": {
+      "package": "com.nopalma.app",
+      "versionCode": 1,
+      "permissions": [
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION",
+        "CAMERA",
+        "WRITE_EXTERNAL_STORAGE"
+      ],
       "adaptiveIcon": {
-        "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#ffffff"
-      },
-      "edgeToEdgeEnabled": true
+        "foregroundImage": "./assets/app-icon.png",
+        "backgroundColor": "#8B4513"
+      }
     },
     "web": {
-      "favicon": "./assets/favicon.png"
-    }
+      "favicon": "./assets/app-icon.png"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "ac971cf1-d02a-43fa-a6b7-420936b3dae4"
+      }
+    },
+    "owner": "k1fry91",
+    "hooks": {
+      "postPublish": []
+    },
+    "privacyPolicyUrl": "https://solidarite-locale-dakar.web.app/privacy-policy.html",
+    "termsOfServiceUrl": "https://solidarite-locale-dakar.web.app/terms-of-service.html"
+    
   }
 }
